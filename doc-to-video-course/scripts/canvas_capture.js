@@ -30,7 +30,7 @@ function createCanvasCapture() {
     const scene = document.getElementById("scene-" + frame.sceneId);
     if (!probeCtx || !shell.classList.contains("clean-mode") || getComputedStyle(topbar).opacity !== "0") return null;
     // User styles can add paint outside element boxes, including pseudo-elements.
-    if (document.querySelector("style:not(#course-stage-css), link[rel=stylesheet]:not(#course-math-css)") ||
+    if (document.querySelector("style:not(#course-stage-css):not(#MJX-SVG-styles), link[rel=stylesheet]") ||
         document.adoptedStyleSheets?.length || document.getAnimations().length) return null;
     for (const el of document.body.children) {
       if (el !== shell && el.getBoundingClientRect().width &&
@@ -116,8 +116,8 @@ function createFrameCompositor() {
     return plan.clip ? {kind: "clip", clip: plan.clip} : null;
   }
 
-  function prepare(frame) {
-    window.seekToState(frame);
+  async function prepare(frame) {
+    await window.seekToState(frame);
     plan = capture.plan(frame);
     if (!plan) {
       plateKey = null;

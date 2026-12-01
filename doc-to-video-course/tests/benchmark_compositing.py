@@ -45,12 +45,10 @@ def prepare_assets(root):
     with wave.open(str(take / "audio.wav"), "wb") as wav:
         wav.setparams((2, 2, 48000, 0, "NONE", ""))
         wav.writeframes(bytes(3 * 48000 * 2 * 2))
-    katex = root / "katex"
-    katex.mkdir()
-    (katex / "katex.min.css").touch()
-    (katex / "katex.min.js").touch()
-    (katex / "auto-render.min.js").write_text("function renderMathInElement() {}", encoding="utf-8")
-    return katex
+    mathjax = root / "mathjax"
+    mathjax.mkdir()
+    (mathjax / "tex-svg.js").touch()
+    return mathjax
 
 
 def render(kind, directory):
@@ -89,10 +87,10 @@ def main():
         browser.close()
     with TemporaryDirectory(prefix="course-compositing-") as directory:
         root = Path(directory)
-        katex = prepare_assets(root)
+        mathjax = prepare_assets(root)
         durations = {"canvas": [], "hidden": []}
         videos = []
-        with patch.dict(os.environ, {"D2V_CACHE_DIR": str(root)}), patch.object(engine, "ensure_katex", return_value=str(katex)):
+        with patch.dict(os.environ, {"D2V_CACHE_DIR": str(root)}), patch.object(engine, "ensure_mathjax", return_value=str(mathjax)):
             for i, kind in enumerate(("canvas", "hidden", "hidden", "canvas"), 1):
                 seconds, video = render(kind, root / f"{i}-{kind}")
                 durations[kind].append(seconds)

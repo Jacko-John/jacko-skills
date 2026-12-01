@@ -32,10 +32,10 @@ class PublicationTests(unittest.TestCase):
             wav.setparams((2, 2, 48000, 0, "NONE", ""))
             wav.writeframes(bytes(4800 * 4))
         (take / "words.json").write_text("[]")
-        self.enter_patch(patch.object(engine, "ensure_katex", return_value=str(self.root)))
+        self.enter_patch(patch.object(engine, "ensure_mathjax", return_value=str(self.root)))
         self.workdirs = []
 
-        def encode(ep, work, html, katex, audio, video, frames, fps, preset):
+        def encode(ep, work, html, mathjax, audio, video, frames, fps, preset):
             self.workdirs.append(work)
             subtitle = ep.scenes[0].beats[0].sub
             Path(video).write_text(subtitle)

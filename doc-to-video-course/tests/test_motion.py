@@ -66,8 +66,8 @@ class MotionTests(unittest.TestCase):
         with TemporaryDirectory() as work, sync_playwright() as playwright:
             page_path = Path(work) / "episode.html"
             # This scene uses no math. Avoid fetching external assets in this test.
-            (Path(work) / "auto-render.min.js").write_text("function renderMathInElement() {}")
-            with patch.object(engine, "ensure_katex", return_value=work):
+            (Path(work) / "tex-svg.js").touch()
+            with patch.object(engine, "ensure_mathjax", return_value=work):
                 engine.build_episode_html(episode, str(page_path), timeline=timeline)
             browser = engine.launch_chromium(playwright)
             page = browser.new_page()

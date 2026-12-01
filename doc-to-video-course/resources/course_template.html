@@ -4,7 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{COURSE_TITLE}}</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
 <style>
 :root {
   --ink: #0f172a; --ink-2: #334155; --muted: #64748b;
@@ -151,8 +150,14 @@ table.data thead th { color: var(--muted); font-size: 12px; font-weight: 700; le
     </table>
   </div>
 </div>
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script>
+window.MathJax = {
+  tex: { inlineMath: [["$", "$"]], displayMath: [["$$", "$$"]] },
+  svg: { fontCache: "local" },
+  options: { skipHtmlTags: ["script", "noscript", "style", "textarea", "pre", "code"] }
+};
+</script>
+<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg.js"></script>
 <script>
 const EPISODES = {{EPISODES_JSON}};
 const VIDEO_PREFIX = {{VIDEO_PREFIX_JSON}};
@@ -187,14 +192,6 @@ EPISODES.forEach((ep, idx) => {
   tbody.appendChild(tr);
 });
 if (EPISODES.length) selectEp(0, false);
-document.addEventListener("DOMContentLoaded", () => {
-  if (window.renderMathInElement) {
-    renderMathInElement(document.body, {
-      delimiters: [{ left: "$$", right: "$$", display: true }, { left: "$", right: "$", display: false }],
-      ignoredTags: ["pre", "code", "script", "style"], throwOnError: false
-    });
-  }
-});
 </script>
 </body>
 </html>

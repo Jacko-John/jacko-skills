@@ -108,10 +108,8 @@ class CompositingTests(unittest.TestCase):
         root = Path(directory)
         html = str(root / "episode.html")
         # Nothing in these scenes uses math or speech. Keep rendering offline.
-        (root / "auto-render.min.js").write_text("function renderMathInElement() {}")
-        (root / "katex.min.js").touch()
-        (root / "katex.min.css").touch()
-        with patch.object(engine, "ensure_katex", return_value=directory):
+        (root / "tex-svg.js").touch()
+        with patch.object(engine, "ensure_mathjax", return_value=directory):
             engine.build_episode_html(episode, html, timeline=timeline)
         wav = str(root / "silence.wav")
         with wave.open(wav, "wb") as audio:

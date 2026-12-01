@@ -26,7 +26,7 @@ import imageio_ffmpeg
 from playwright.sync_api import sync_playwright
 
 from browser_runtime import find_chrome_exe, launch_chromium
-from setup_katex import DEFAULT_CACHE, ensure_katex
+from setup_mathjax import DEFAULT_CACHE, ensure_mathjax
 
 FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 DEFAULT_VOICE = "zh-CN-YunxiNeural"
@@ -1016,6 +1016,226 @@ function mgCamera(c, scale, panX, panY, cx, cy) {
   c.scale(scale || 1, scale || 1);
   c.translate(-ox, -oy);
 }
+const _mgMathCache = new Map();
+const _mgMathPending = new Set();
+window.__d2vMathErrors = [];
+
+function _mgStripMathDelims(tex) {
+  const s = String(tex || "").trim();
+  if (s.startsWith("$$") && s.endsWith("$$") && s.length >= 4) return s.slice(2, -2).trim();
+  if (s.startsWith("$") && s.endsWith("$") && s.length >= 2) return s.slice(1, -1).trim();
+  return s;
+}
+
+function _mgParseFontSize(fontStr, fallback) {
+  const m = /(\d+(?:\.\d+)?)px/.exec(fontStr || "");
+  return m ? parseFloat(m[1]) : (fallback || 24);
+}
+
+function _mgRenderMathSvg(tex, opts) {
+  const o = opts || {};
+  const cleanTex = _mgStripMathDelims(tex);
+  const display = Boolean(o.display);
+  const color = o.color || "#0f172a";
+  const fontSize = o.size || 28;
+  const key = `${display ? 1 : 0}|${color}|${fontSize}|${cleanTex}`;
+  const cached = _mgMathCache.get(key);
+  if (cached) return cached;
+
+  if (!window.MathJax || typeof window.MathJax.tex2svg !== "function") {
+    throw new Error("MathJax tex2svg is not loaded; cannot render formula: " + cleanTex);
+  }
+  const wrapper = window.MathJax.tex2svg(cleanTex, { display });
+  const errNode = wrapper.querySelector("mjx-merror, [data-mml-node='merror']");
+  if (errNode) {
+    window.__d2vMathErrors.push({ tex: cleanTex, message: errNode.textContent || "MathJax error" });
+  }
+  const svg = wrapper.querySelector("svg");
+  if (!svg) {
+    throw new Error("MathJax produced no SVG for formula: " + cleanTex);
+  }
+
+  // MathJax sizes SVGs in ex units; 0.48 * fontSize balances TeX glyphs with PingFang/SF Pro.
+  const exPx = fontSize * 0.48;
+  const w = Math.max(1, parseFloat(svg.getAttribute("width") || "0") * exPx);
+  const h = Math.max(1, parseFloat(svg.getAttribute("height") || "0") * exPx);
+  const valignEx = parseFloat((svg.style && svg.style.verticalAlign) || "0") || 0;
+  const valignPx = valignEx * exPx;
+
+  const dpr = 3;
+  const clone = svg.cloneNode(true);
+  clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  clone.setAttribute("xmlns:xlink", "http://www.w3.org/1999/xlink");
+  clone.setAttribute("width", (w * dpr).toFixed(2) + "px");
+  clone.setAttribute("height", (h * dpr).toFixed(2) + "px");
+  clone.style.color = color;
+  clone.querySelectorAll("[fill='currentColor']").forEach((el) => el.setAttribute("fill", color));
+  clone.querySelectorAll("[stroke='currentColor']").forEach((el) => el.setAttribute("stroke", color));
+  const xml = new XMLSerializer().serializeToString(clone);
+
+  const img = new Image();
+  const entry = { img, w, h, valignPx, ready: false, promise: null };
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+  const p = img.decode().then(() => {
+    entry.ready = true;
+    _mgMathPending.delete(p);
+  }, (err) => {
+    _mgMathPending.delete(p);
+    window.__d2vMathErrors.push({ tex: cleanTex, message: String(err) });
+  });
+  entry.promise = p;
+  _mgMathPending.add(p);
+  _mgMathCache.set(key, entry);
+  return entry;
+}
+
+function mgPreloadMath(specs) {
+  for (const item of (specs || [])) {
+    if (typeof item === "string") _mgRenderMathSvg(item, {});
+    else if (item && item.tex) _mgRenderMathSvg(item.tex, item);
+  }
+}
+
+function _mgTokenizeRichText(text) {
+  const src = String(text ?? "");
+  if (!src.includes("$")) return [{ kind: "text", value: src }];
+  const tokens = [];
+  let buf = "";
+  let i = 0;
+  while (i < src.length) {
+    if (src[i] === "\\" && src[i + 1] === "$") {
+      buf += "$";
+      i += 2;
+      continue;
+    }
+    if (src[i] === "$") {
+      const display = src[i + 1] === "$";
+      const delim = display ? "$$" : "$";
+      const end = src.indexOf(delim, i + delim.length);
+      if (end > i + delim.length) {
+        if (buf) { tokens.push({ kind: "text", value: buf }); buf = ""; }
+        tokens.push({ kind: "math", value: src.slice(i + delim.length, end), display });
+        i = end + delim.length;
+        continue;
+      }
+    }
+    buf += src[i++];
+  }
+  if (buf) tokens.push({ kind: "text", value: buf });
+  return tokens;
+}
+
+function mgMeasureRichText(c, text, opts) {
+  const o = opts || {};
+  const src = String(text ?? "");
+  if (!src.includes("$")) {
+    const fs = _mgParseFontSize(c.font, 20);
+    return { width: c.measureText(src).width, height: fs * 1.25, tokens: null, fontSize: fs };
+  }
+  const fontSize = o.mathSize || _mgParseFontSize(c.font, 20);
+  const color = o.color || (typeof c.fillStyle === "string" ? c.fillStyle : "#0f172a");
+  const rawTokens = _mgTokenizeRichText(src);
+  let width = 0;
+  let maxH = fontSize * 1.25;
+  const items = [];
+  for (const tok of rawTokens) {
+    if (tok.kind === "text") {
+      const w = c.measureText(tok.value).width;
+      width += w;
+      items.push({ kind: "text", value: tok.value, w });
+    } else {
+      const m = _mgRenderMathSvg(tok.value, { display: tok.display, size: fontSize, color });
+      width += m.w;
+      maxH = Math.max(maxH, m.h);
+      items.push({ kind: "math", math: m, w: m.w });
+    }
+  }
+  return { width, height: maxH, tokens: items, fontSize };
+}
+
+function mgRichText(c, text, x, y, opts) {
+  const o = opts || {};
+  const src = String(text ?? "");
+  if (!src.includes("$")) {
+    c.fillText(src, x, y);
+    return;
+  }
+  const measured = mgMeasureRichText(c, src, o);
+  const items = measured.tokens;
+  const align = c.textAlign || "left";
+  const baseline = c.textBaseline || "middle";
+
+  // Center a standalone math token by its visual box rather than a CJK baseline.
+  if (items.length === 1 && items[0].kind === "math") {
+    const m = items[0].math;
+    let dx = x;
+    if (align === "center") dx = x - m.w / 2;
+    else if (align === "right" || align === "end") dx = x - m.w;
+    let dy = y - m.h / 2;
+    if (baseline === "top") dy = y;
+    else if (baseline === "bottom") dy = y - m.h;
+    if (m.ready) c.drawImage(m.img, dx, dy, m.w, m.h);
+    return;
+  }
+
+  let curX = x;
+  if (align === "center") curX = x - measured.width / 2;
+  else if (align === "right" || align === "end") curX = x - measured.width;
+
+  const fs = measured.fontSize;
+  let baseY = y + fs * 0.34;
+  if (baseline === "top") baseY = y + fs * 0.86;
+  else if (baseline === "bottom") baseY = y - fs * 0.16;
+  else if (baseline === "alphabetic") baseY = y;
+
+  c.save();
+  c.textAlign = "left";
+  c.textBaseline = "alphabetic";
+  for (const item of items) {
+    if (item.kind === "text") {
+      c.fillText(item.value, curX, baseY);
+      curX += item.w;
+    } else {
+      const m = item.math;
+      if (m.ready) {
+        const svgTop = baseY - m.valignPx - m.h;
+        c.drawImage(m.img, curX, svgTop, m.w, m.h);
+      }
+      curX += m.w;
+    }
+  }
+  c.restore();
+}
+
+function mgMath(c, x, y, tex, opts) {
+  const o = opts || {};
+  const alpha = o.alpha === undefined ? 1 : o.alpha;
+  const scale = o.scale === undefined ? 1 : o.scale;
+  const m = _mgRenderMathSvg(tex, {
+    display: Boolean(o.display),
+    size: o.size || 28,
+    color: o.color || "#0f172a",
+  });
+  const w = m.w * scale;
+  const h = m.h * scale;
+  if (alpha <= 0.01 || !m.ready) return { w, h };
+
+  const align = o.align || "center";
+  const baseline = o.baseline || "middle";
+  let dx = x - w / 2;
+  if (align === "left") dx = x;
+  else if (align === "right") dx = x - w;
+  let dy = y - h / 2;
+  if (baseline === "top") dy = y;
+  else if (baseline === "bottom") dy = y - h;
+
+  c.save();
+  c.globalAlpha *= alpha;
+  c.drawImage(m.img, dx, dy, w, h);
+  c.restore();
+  return { w, h };
+}
+
 function mgPill(c, cx, cy, text, opts) {
   const o = opts || {};
   const alpha = o.alpha === undefined ? 1 : o.alpha;
@@ -1023,8 +1243,10 @@ function mgPill(c, cx, cy, text, opts) {
   c.save();
   c.globalAlpha *= alpha;
   c.font = o.font || "700 20px -apple-system, 'PingFang SC', sans-serif";
-  const tw = c.measureText(text).width;
-  const pw = tw + (o.padX || 32), ph = o.h || 40;
+  c.fillStyle = o.fg || "#1e40af";
+  const measured = mgMeasureRichText(c, text, { color: c.fillStyle, mathSize: o.mathSize });
+  const pw = measured.width + (o.padX || 32);
+  const ph = Math.max(o.h || 40, measured.height + 16);
   mgRoundRect(c, cx - pw / 2, cy - ph / 2, pw, ph, ph / 2);
   c.fillStyle = o.bg || "rgba(255, 255, 255, 0.94)";
   c.fill();
@@ -1034,7 +1256,7 @@ function mgPill(c, cx, cy, text, opts) {
   c.fillStyle = o.fg || "#1e40af";
   c.textAlign = "center";
   c.textBaseline = "middle";
-  c.fillText(text, cx, cy + 1);
+  mgRichText(c, text, cx, cy, { color: c.fillStyle, mathSize: o.mathSize });
   c.restore();
 }
 function mgNode(c, x, y, w, h, title, sub, opts) {
@@ -1074,11 +1296,11 @@ function mgNode(c, x, y, w, h, title, sub, opts) {
   c.textAlign = "center";
   c.textBaseline = "middle";
   c.font = o.titleFont || "700 22px -apple-system, 'PingFang SC', sans-serif";
-  c.fillText(title, x + dx + w / 2, sub ? y + dy + h * 0.40 : y + dy + h * 0.52);
+  mgRichText(c, title, x + dx + w / 2, sub ? y + dy + h * 0.40 : y + dy + h * 0.52, { color: st.title });
   if (sub) {
     c.fillStyle = "#64748b";
     c.font = o.subFont || "600 16px ui-monospace, SFMono-Regular, sans-serif";
-    c.fillText(sub, x + dx + w / 2, y + dy + h * 0.70);
+    mgRichText(c, sub, x + dx + w / 2, y + dy + h * 0.70, { color: "#64748b" });
   }
   c.restore();
 }
@@ -1223,10 +1445,22 @@ function mgAxes(c, b, opts) {
   }
   if (o.xLabel) {
     c.fillStyle = "#475569";
-    c.font = "italic 700 22px Georgia, serif";
+    c.font = "700 22px -apple-system, 'PingFang SC', sans-serif";
     c.textAlign = "left";
     c.textBaseline = "middle";
-    c.fillText(o.xLabel, b.x + b.w + 22, baseY);
+    const xText = String(o.xLabel);
+    if (xText.includes("$")) mgRichText(c, xText, b.x + b.w + 22, baseY, { color: "#475569", mathSize: 24 });
+    else mgMath(c, b.x + b.w + 22, baseY, xText, { align: "left", color: "#475569", size: 24 });
+  }
+  if (o.yLabel) {
+    c.fillStyle = "#475569";
+    c.font = "700 22px -apple-system, 'PingFang SC', sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "bottom";
+    const yText = String(o.yLabel);
+    const yx = (b.xmin <= 0 && b.xmax >= 0) ? sx(0) : b.x;
+    if (yText.includes("$")) mgRichText(c, yText, yx, b.y - 22, { color: "#475569", mathSize: 24 });
+    else mgMath(c, yx, b.y - 22, yText, { baseline: "bottom", color: "#475569", size: 24 });
   }
   c.restore();
   return { sx, sy, baseY };
@@ -1283,30 +1517,43 @@ function mgDot(c, x, y, color, r, halo) {
   c.stroke();
   c.restore();
 }
-function mgFormula(c, cx, cy, text, opts) {
+function mgFormula(c, cx, cy, tex, opts) {
   const o = opts || {};
   const alpha = o.alpha === undefined ? 1 : o.alpha;
-  if (alpha <= 0.01) return;
+  const scale = o.scale === undefined ? 1 : o.scale;
+  const m = _mgRenderMathSvg(tex, {
+    display: o.display === undefined ? true : Boolean(o.display),
+    size: o.size || 32,
+    color: o.fg || o.color || "#0f172a",
+  });
+  const padX = o.padX === undefined ? 32 : o.padX;
+  const padY = o.padY === undefined ? 20 : o.padY;
+  const pw = Math.max(o.minW || 0, m.w + padX * 2);
+  const ph = Math.max(o.minH || 74, m.h + padY * 2);
+  if (alpha <= 0.01) return { w: pw * scale, h: ph * scale };
+
   c.save();
   c.globalAlpha *= alpha;
-  c.font = o.font || "700 32px Georgia, 'Times New Roman', serif";
-  const tw = c.measureText(text).width;
-  const pw = tw + 56, ph = 74;
+  if (scale !== 1) {
+    c.translate(cx, cy);
+    c.scale(scale, scale);
+    c.translate(-cx, -cy);
+  }
   c.shadowColor = "rgba(15, 23, 42, 0.08)";
   c.shadowBlur = 24;
   c.shadowOffsetY = 8;
-  mgRoundRect(c, cx - pw / 2, cy - ph / 2, pw, ph, 20);
-  c.fillStyle = "rgba(255, 255, 255, 0.96)";
+  mgRoundRect(c, cx - pw / 2, cy - ph / 2, pw, ph, o.r || 20);
+  c.fillStyle = o.bg || "rgba(255, 255, 255, 0.96)";
   c.fill();
   c.shadowColor = "transparent";
-  c.lineWidth = 1.6;
+  c.lineWidth = o.lw || 1.6;
   c.strokeStyle = o.stroke || "rgba(37, 99, 235, 0.22)";
   c.stroke();
-  c.fillStyle = o.fg || "#0f172a";
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  c.fillText(text, cx, cy + 1);
+  if (m.ready) {
+    c.drawImage(m.img, cx - m.w / 2, cy - m.h / 2, m.w, m.h);
+  }
   c.restore();
+  return { w: pw * scale, h: ph * scale };
 }
 function mgHeader(c, cx, cy, eyebrow, title, opts) {
   const o = opts || {};
@@ -1317,14 +1564,16 @@ function mgHeader(c, cx, cy, eyebrow, title, opts) {
   c.textAlign = "center";
   c.textBaseline = "middle";
   if (eyebrow) {
-    c.fillStyle = o.eyebrowColor || "#2563eb";
+    const ebColor = o.eyebrowColor || "#2563eb";
+    c.fillStyle = ebColor;
     c.font = o.eyebrowFont || "700 17px -apple-system, 'PingFang SC', sans-serif";
-    c.fillText(eyebrow, cx, cy - (o.gap || 26));
+    mgRichText(c, eyebrow, cx, cy - (o.gap || 26), { color: ebColor });
   }
   if (title) {
-    c.fillStyle = o.titleColor || "#0f172a";
+    const tColor = o.titleColor || "#0f172a";
+    c.fillStyle = tColor;
     c.font = o.titleFont || "800 38px -apple-system, 'PingFang SC', sans-serif";
-    c.fillText(title, cx, eyebrow ? cy + (o.gap || 20) : cy);
+    mgRichText(c, title, cx, eyebrow ? cy + (o.gap || 20) : cy, { color: tColor });
   }
   c.restore();
 }
@@ -1354,11 +1603,12 @@ function mgPanel(c, x, y, w, h, title, opts) {
   c.strokeStyle = o.stroke || st.stroke;
   c.stroke();
   if (title) {
-    c.fillStyle = o.titleColor || st.title;
+    const tColor = o.titleColor || st.title;
+    c.fillStyle = tColor;
     c.font = o.titleFont || "700 26px -apple-system, 'PingFang SC', sans-serif";
     c.textAlign = "center";
     c.textBaseline = "middle";
-    c.fillText(title, x + w / 2, y + (o.titleOffset || 44));
+    mgRichText(c, title, x + w / 2, y + (o.titleOffset || 44), { color: tColor });
   }
   c.restore();
 }
@@ -1480,10 +1730,10 @@ function mgCodeWindow(c, x, y, w, h, opts) {
 
 
 def build_episode_html(
-    episode: Episode, ep_html_path: str, katex_dir: Optional[str] = None,
+    episode: Episode, ep_html_path: str, mathjax_dir: Optional[str] = None,
     timeline: Optional[List[dict]] = None,
 ) -> None:
-    katex_root = Path(ensure_katex(katex_dir)).resolve().as_uri()
+    mathjax_root = Path(ensure_mathjax(mathjax_dir)).resolve().as_uri()
     scenes_html = []
     dots_html = []
     for i, sc in enumerate(episode.scenes):
@@ -1518,9 +1768,26 @@ def build_episode_html(
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<link id="course-math-css" rel="stylesheet" href="{katex_root}/katex.min.css">
-<script src="{katex_root}/katex.min.js"></script>
-<script src="{katex_root}/auto-render.min.js"></script>
+<script>
+window.MathJax = {{
+  tex: {{
+    inlineMath: [["$", "$"]],
+    displayMath: [["$$", "$$"]],
+    packages: {{ "[-]": ["noundefined"] }}
+  }},
+  svg: {{
+    fontCache: "local"
+  }},
+  options: {{
+    enableMenu: false,
+    skipHtmlTags: ["script", "noscript", "style", "textarea", "pre", "code"]
+  }},
+  startup: {{
+    typeset: false
+  }}
+}};
+</script>
+<script src="{mathjax_root}/tex-svg.js"></script>
 <style id="course-stage-css">
 {SHARED_CSS}
 </style>
@@ -1548,15 +1815,6 @@ def build_episode_html(
 </div>
 <script>
 {SHARED_JS}
-
-renderMathInElement(document.body, {{
-  delimiters: [
-    {{ left: "$$", right: "$$", display: true }},
-    {{ left: "$", right: "$", display: false }}
-  ],
-  ignoredTags: ["pre", "code", "script", "style"],
-  throwOnError: false
-}});
 
 const SCENE_IDS = {json.dumps([sc.scene_id for sc in episode.scenes])};
 const SECTION_LABELS = {json.dumps([sc.section_label for sc in episode.scenes], ensure_ascii=False)};
@@ -1589,9 +1847,23 @@ function motionSnap(sceneIdx, sceneTime, beatIdx, start, durSec) {{
   return clamp(motionElapsed(sceneIdx, sceneTime, beatIdx, start) / Math.max(1e-4, dur), 0, 1);
 }}
 
-{chr(10).join(init_calls)}
+window.__d2vReady = (async () => {{
+  if (window.MathJax && window.MathJax.startup && window.MathJax.startup.promise) {{
+    await window.MathJax.startup.promise;
+    document.querySelectorAll("head style:not([id])").forEach((s) => {{
+      if (s.textContent && s.textContent.includes(".CtxtMenu_")) s.remove();
+    }});
+    if (typeof window.MathJax.typesetPromise === "function") {{
+      await window.MathJax.typesetPromise([document.body]);
+    }}
+  }}
+  {chr(10).join(init_calls)}
+  while (_mgMathPending.size > 0) {{
+    await Promise.all(Array.from(_mgMathPending));
+  }}
+}})();
 
-window.seekToState = function(payload) {{
+function _seekToStateSync(payload) {{
   const {{ sceneIdx, sceneId, beatIdx, cue, p, sceneTime, beatTime, stepTime, marks, sub, totalProgress }} = payload;
   document.getElementById("prog-bar").style.width = (totalProgress * 100).toFixed(2) + "%";
   document.getElementById("sec-title").textContent = SECTION_LABELS[sceneIdx] || "";
@@ -1707,6 +1979,17 @@ window.seekToState = function(payload) {{
     elapsed: (originBeat, start) => motionElapsed(sceneIdx, sceneTime, originBeat, start),
   }};
   {chr(10).join(frame_cases)}
+}}
+
+window.seekToState = function(payload) {{
+  _seekToStateSync(payload);
+  if (_mgMathPending.size === 0) return;
+  return (async () => {{
+    while (_mgMathPending.size > 0) {{
+      await Promise.all(Array.from(_mgMathPending));
+    }}
+    _seekToStateSync(payload);
+  }})();
 }};
 </script>
 </body>
@@ -1715,15 +1998,15 @@ window.seekToState = function(payload) {{
         f.write(html)
 
 
-def _start_local_asset_server(work_dir: str, katex_dir: str) -> Tuple[socketserver.TCPServer, int]:
-    """Serve ep_work and offline KaTeX assets over 127.0.0.1 so WebCodecs runs in a Secure Context."""
+def _start_local_asset_server(work_dir: str, mathjax_dir: str) -> Tuple[socketserver.TCPServer, int]:
+    """Serve ep_work and offline MathJax assets over 127.0.0.1 so WebCodecs runs in a Secure Context."""
 
     class QuietHandler(http.server.SimpleHTTPRequestHandler):
         def translate_path(self, path: str) -> str:
             self.directory = work_dir
-            if path.startswith("/katex/"):
-                self.directory = katex_dir
-                path = path[len("/katex"):]
+            if path.startswith("/mathjax/"):
+                self.directory = mathjax_dir
+                path = path[len("/mathjax"):]
             return super().translate_path(path)
 
         def log_message(self, format: str, *args) -> None:
@@ -1808,7 +2091,7 @@ def _render_via_webcodecs(
     episode: Episode,
     ep_work: str,
     html_path: str,
-    katex_dir: str,
+    mathjax_dir: str,
     wav_path: str,
     out_mp4: str,
     entries: List[dict],
@@ -1820,9 +2103,9 @@ def _render_via_webcodecs(
         raw_html = f.read()
     http_html_path = os.path.join(ep_work, "episode_http.html")
     with open(http_html_path, "w", encoding="utf-8") as f:
-        f.write(raw_html.replace(Path(katex_dir).resolve().as_uri() + "/", "/katex/"))
+        f.write(raw_html.replace(Path(mathjax_dir).resolve().as_uri() + "/", "/mathjax/"))
 
-    srv, port = _start_local_asset_server(ep_work, katex_dir)
+    srv, port = _start_local_asset_server(ep_work, mathjax_dir)
     ivf_path = os.path.join(ep_work, "video.ivf")
     h264_path = os.path.join(ep_work, "video.h264")
     v_only_mp4 = os.path.join(ep_work, "video_only.mp4")
@@ -1832,6 +2115,7 @@ def _render_via_webcodecs(
             browser = launch_chromium(p)
             page = browser.new_page(viewport={"width": 1920, "height": 1080})
             page.goto(f"http://127.0.0.1:{port}/episode_http.html", wait_until="load")
+            page.evaluate("() => window.__d2vReady")
             page.evaluate("document.fonts.ready")
 
             enc_mode = page.evaluate(
@@ -1946,7 +2230,7 @@ def _render_via_webcodecs(
 
                       window.prepareVideoFrame = async frame => {
                         current = frame;
-                        const request = compositor.prepare(frame);
+                        const request = await compositor.prepare(frame);
                         if (!request) await encode();
                         return request;
                       };
@@ -2060,6 +2344,7 @@ def _render_via_screenshots(
         browser = launch_chromium(p)
         page = browser.new_page(viewport={"width": 1920, "height": 1080})
         page.goto(Path(html_path).resolve().as_uri(), wait_until="load")
+        page.evaluate("() => window.__d2vReady")
         page.evaluate("document.fonts.ready")
         page.add_script_tag(path=str(Path(__file__).with_name("canvas_capture.js")))
         page.evaluate("""() => {
@@ -2090,7 +2375,7 @@ def render_episode(
     work_dir: Optional[str] = None,
     voice: str = DEFAULT_VOICE,
     rate: str = DEFAULT_RATE,
-    katex_dir: Optional[str] = None,
+    mathjax_dir: Optional[str] = None,
     fps: int = FPS,
     preset: str = "fast",
 ) -> dict:
@@ -2123,13 +2408,13 @@ def render_episode(
             flush=True,
         )
 
-        katex_root = ensure_katex(katex_dir)
+        mathjax_root = ensure_mathjax(mathjax_dir)
         html_path = os.path.join(ep_work, "episode.html")
-        build_episode_html(episode, html_path, katex_dir=katex_root, timeline=timeline)
+        build_episode_html(episode, html_path, mathjax_dir=mathjax_root, timeline=timeline)
 
         staged_mp4 = os.path.join(staging, "video.mp4")
         ok_wc, rendered_count = _render_via_webcodecs(
-            episode, ep_work, html_path, katex_root, wav_path, staged_mp4, entries, fps, preset
+            episode, ep_work, html_path, mathjax_root, wav_path, staged_mp4, entries, fps, preset
         )
         mode_tag = "WebCodecs"
         if not ok_wc:

@@ -4,6 +4,7 @@ import asyncio
 import glob
 import importlib.util
 import os
+import re
 import sys
 import warnings
 from bisect import bisect_left
@@ -116,6 +117,8 @@ def main():
     page_errors: list[str] = []
     overflows: list[str] = []
     dollar_leaks: list[str] = []
+    math_errors: list[str] = []
+    plain_math_re = re.compile(r"[α-ωΑ-ΩλθσμβαγδεπΔΣΩ²³ⁿᶜ≤≥≠≈∞∑∫∂∇±×÷√∈∉⊂⊃∪∩∀∃]")
 
     with TemporaryDirectory(prefix="course-preflight-html-") as tmp_html_dir, sync_playwright() as p:
         browser = launch_chromium(p)
@@ -126,10 +129,20 @@ def main():
             hp = os.path.join(tmp_html_dir, f"ep_{ep.ep_num}.html")
             build_episode_html(ep, hp, timeline=timeline)
             page.goto(Path(hp).resolve().as_uri(), wait_until="load")
+            page.evaluate("() => window.__d2vReady")
             page.evaluate("document.fonts.ready")
 
             pedagogy_warns: list[str] = []
             for si, sc in enumerate(ep.scenes):
+                # Flag plain-text Unicode math in canvas drawing calls (outside JS line comments and code-window comments).
+                for line_no, raw_line in enumerate((sc.js_frame or "").splitlines(), 1):
+                    code_part = re.sub(r"//.*$", "", raw_line)
+                    code_part = re.sub(r"comment\s*:\s*([\"']).*?\1", "", code_part)
+                    if plain_math_re.search(code_part):
+                        math_errors.append(
+                            f"EP {ep.ep_num} {sc.scene_id} js_frame:{line_no}: plain-text math symbol found "
+                            f"(render via MathJax SVG with mgFormula/mgMath or $...$ instead): {raw_line.strip()}"
+                        )
                 if not sc.beats:
                     overflows.append(f"EP {ep.ep_num} {sc.scene_id}: empty beats")
                     continue
@@ -209,13 +222,17 @@ def main():
                                   }
                                 }
                               });
+                              const mjxErrors = Array.from(sc.querySelectorAll('mjx-merror, [data-mml-node="merror"]'))
+                                .map((n) => n.textContent.trim());
                               return { scrollH: st.scrollHeight, clientH: st.clientHeight, maxBottom, svgIssues,
-                                       longTexts, rawDollars: sc.innerText.includes('$$') };
+                                       longTexts, rawDollars: sc.innerText.includes('$$'), mjxErrors };
                             }"""
                         )
                         location = f"EP {ep.ep_num} {sc.scene_id} beat {bi}, frame {index}"
                         if ov["rawDollars"]:
                             dollar_leaks.append(location)
+                        for me in ov.get("mjxErrors", []):
+                            math_errors.append(f"{location}: DOM MathJax error: {me}")
                         if ov["scrollH"] > ov["clientH"] + 2 or ov["maxBottom"] > args.max_bottom:
                             overflows.append(f"{location}: {ov}")
                         for si_msg in ov.get("svgIssues", []):
@@ -234,6 +251,9 @@ def main():
                         type="jpeg",
                         quality=88,
                     )
+            canvas_math_errs = page.evaluate("() => window.__d2vMathErrors || []")
+            for err in canvas_math_errs:
+                math_errors.append(f"EP {ep.ep_num}: MathJax SVG error for {err.get('tex')!r}: {err.get('message')}")
             for pw in pedagogy_warns:
                 print(f"[PEDAGOGY WARN] {pw}")
             print(
@@ -242,18 +262,21 @@ def main():
             )
         browser.close()
 
-    if page_errors or overflows or dollar_leaks:
+    if page_errors or overflows or dollar_leaks or math_errors:
         print("VALIDATION FAILED:")
         if page_errors:
             print("  JS PageErrors:", page_errors)
         if dollar_leaks:
-            print("  Unrendered KaTeX $$:", dollar_leaks)
+            print("  Unrendered MathJax $$:", dollar_leaks)
+        if math_errors:
+            for me in math_errors:
+                print("  Math Error:", me)
         if overflows:
             for o in overflows:
                 print("  Overflow:", o)
         raise SystemExit(1)
 
-    print("Sampled frames passed JavaScript, KaTeX and DOM/SVG layout checks.")
+    print("Sampled frames passed JavaScript, MathJax SVG and DOM/SVG layout checks.")
 
 
 if __name__ == "__main__":

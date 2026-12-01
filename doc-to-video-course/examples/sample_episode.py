@@ -61,7 +61,7 @@ c.stroke();
 c.restore();
 mgAxes(c, bounds, {
   yTicks: [0.5, 1.0, 1.5], xTicks: [0, 0.5, 1.0, 1.5],
-  xLabel: "y", alpha: morphT,
+  xLabel: "$y$", alpha: morphT,
 });
 
 const laserAlpha = laserSweep * (1 - morphT);
@@ -77,7 +77,7 @@ if (laserAlpha > 0.01) {
   c.stroke();
   c.restore();
   if (laserSweep > 0.55) {
-    mgPill(c, 1520, sy(0.5), "门槛 λ = 0.5", {
+    mgPill(c, 1520, sy(0.5), "门槛 $\\lambda = 0.5$", {
       bg: "#fff1f2", stroke: "#d9483b", fg: "#be123c",
       alpha: laserAlpha * subP(laserSweep, 0.55, 0.95),
     });
@@ -107,14 +107,9 @@ for (let i = 0; i < 3; i++) {
     c.restore();
 
     if (i > 0 && shrink[i] > 0.65) {
-      c.save();
-      c.globalAlpha *= ghostAlpha * subP(shrink[i], 0.65, 1.0);
-      c.fillStyle = "#d9483b";
-      c.font = "700 20px ui-monospace, SFMono-Regular, monospace";
-      c.textAlign = "center";
-      c.textBaseline = "middle";
-      c.fillText("−0.5", cx, (sy(orig) + sy(target)) / 2);
-      c.restore();
+      mgMath(c, cx, (sy(orig) + sy(target)) / 2, "-0.5", {
+        color: "#d9483b", size: 22, alpha: ghostAlpha * subP(shrink[i], 0.65, 1.0),
+      });
     }
   }
 
@@ -175,7 +170,7 @@ if (ghostDraw > 0.01) {
     c.font = "700 19px -apple-system, 'PingFang SC', sans-serif";
     c.textAlign = "right";
     c.textBaseline = "bottom";
-    c.fillText("λ = 0 基准", sx(1.22), sy(1.30));
+    mgRichText(c, "$\\lambda = 0$ 基准", sx(1.22), sy(1.30), { color: "#64748b" });
     c.restore();
   }
 
@@ -200,10 +195,10 @@ if (ghostDraw > 0.01) {
       c.save();
       c.globalAlpha *= shiftAlpha;
       c.fillStyle = "#b45309";
-      c.font = "700 19px ui-monospace, 'PingFang SC', sans-serif";
+      c.font = "700 19px -apple-system, 'PingFang SC', sans-serif";
       c.textAlign = "center";
       c.textBaseline = "bottom";
-      c.fillText("右移 λ = " + lam.toFixed(2), (sx(0) + sx(lam)) / 2, baseY - 38);
+      mgRichText(c, "右移 $\\lambda = " + lam.toFixed(2) + "$", (sx(0) + sx(lam)) / 2, baseY - 38, { color: "#b45309" });
       c.restore();
     }
 
@@ -221,7 +216,7 @@ if (formulaIn > 0) {
   mgArrow(c, fx + 34, fy + 44, sx(0.5) - 10, baseY - 22, {
     color: "#2563eb", lw: 2.5, progress: formulaIn, alpha: formulaIn * (1 - toCode),
   });
-  mgFormula(c, fx, fy, "ReLU(y − λ) = max(y − λ, 0)", { alpha: formulaIn });
+  mgFormula(c, fx, fy, "\\operatorname{ReLU}(y - \\lambda) = \\max(y - \\lambda, 0)", { alpha: formulaIn });
 }
 """,
         beats=[
@@ -277,13 +272,13 @@ const example = ctx.snap(1, "strong", 0.26);
 const result = easeOutQuart(ctx.snap(1, "deduct", 0.28));
 const keepGraph = ctx.snap(1, "graph", 0.24);
 
-mgFormula(c, 960, 465, "ReLU(y − λ) = max(y − λ, 0)", { alpha: 1 - handoff });
+mgFormula(c, 960, 465, "\\operatorname{ReLU}(y - \\lambda) = \\max(y - \\lambda, 0)", { alpha: 1 - handoff });
 
 if (handoff > 0.01) {
   c.save();
   c.globalAlpha = handoff;
   const liftY = lerp(0, -35, example);
-  mgHeader(c, 960, 215 + liftY, "CODE SPOTLIGHT · 软阈值一行实现", "先统一扣除门槛 λ，再对 0 取最大值");
+  mgHeader(c, 960, 215 + liftY, "CODE SPOTLIGHT · 软阈值一行实现", "先统一扣除门槛 $\\lambda$，再对 $0$ 取最大值");
 
   const hl1 = subtract * (1 - maximum);
   const hl2 = maximum * (1 - keepGraph);
@@ -302,20 +297,20 @@ if (handoff > 0.01) {
 if (example > 0.01) {
   const popIn = mgPop(example);
   const resPop = mgPop(result);
-  mgNode(c, 450, 595 + popIn.yOff, 290, 108, "强信号 y = 1.5", "必须先统一扣除 λ", {
+  mgNode(c, 450, 595 + popIn.yOff, 290, 108, "强信号 $y = 1.5$", "必须先统一扣除 $\\lambda$", {
     state: "active", alpha: popIn.alpha, scale: popIn.scale,
     titleFont: "700 24px -apple-system, 'PingFang SC', sans-serif",
     subFont: "500 17px -apple-system, 'PingFang SC', sans-serif",
   });
   mgArrow(c, 748, 649, 868, 649, {
-    progress: result, color: "#2563eb", lw: 3.2, label: "− λ (0.5)",
+    progress: result, color: "#2563eb", lw: 3.2, label: "$-\\lambda\\ (0.5)$",
   });
-  mgNode(c, 876, 595 + resPop.yOff, 290, 108, "保留输出 = 1.0", "图像连续无断崖", {
+  mgNode(c, 876, 595 + resPop.yOff, 290, 108, "保留输出 $= 1.0$", "图像连续无断崖", {
     state: "green", alpha: resPop.alpha, scale: resPop.scale,
     titleFont: "700 24px -apple-system, 'PingFang SC', sans-serif",
     subFont: "500 17px -apple-system, 'PingFang SC', sans-serif",
   });
-  mgPill(c, 1345, 649, "弱信号 0.2 − 0.5 < 0 → 归零 0.0", {
+  mgPill(c, 1345, 649, "弱信号 $0.2 - 0.5 < 0 \\to$ 归零 $0.0$", {
     bg: "#fff1f2", fg: "#be123c", stroke: "#d9483b", h: 44, padX: 26,
     font: "700 18px -apple-system, 'PingFang SC', sans-serif",
     alpha: keepGraph,

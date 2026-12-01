@@ -10,7 +10,7 @@ See [pedagogy-and-choreography.md](./pedagogy-and-choreography.md) for instructi
   - Let objects enter with `spring()`, travel along pipes with `mgPacket()`, shake on errors with `wiggle()`, and zoom cleanly with `mgCamera()` instead of boxing graphics inside `.svg-card` rectangles or permanent `.studio-split` sidebars.
 - **Supporting Centered Overlays** (use sparingly, fade out via `data-hide-after` when canvas motion takes center stage):
   - `.center-stage` + `.k-hero-title`: Clean opening hook or closing takeaway centered on the open canvas.
-  - `.float-math`: Borderless floating KaTeX pill positioned cleanly without blocking the visual.
+  - `.float-math`: Borderless floating MathJax SVG pill positioned cleanly without blocking the visual.
   - `.code-spotlight`: Centered macOS `#0b1120` `.code-window` (`width: min(980px, 90%)`) with `.code-line.hi` / `.code-line.warn` line highlighting for dedicated code walkthrough beats.
   - Legacy `.studio-split` / `.svg-card` / `table.data` remain supported for backward compatibility or brief end-of-episode comparison tables, **not** as the default for core concept explanations.
 - **Lightweight Subtitle Strip**: `rgba(255, 255, 255, 0.86)` frosted capsule at `bottom: 24px` (`25.5px` crisp `#0f172a` ink) — high contrast without looking like a heavy black block.
@@ -27,10 +27,15 @@ Available directly inside `js_frame` when driving `<canvas class="mg-stage">`:
   - `mgArrow(c, x1, y1, x2, y2, { progress, curve, color, dash, label })`: Progressive straight/curved vector arrow with optional centered pill label.
   - `mgPacket(c, pts, progress, label, { color, r })`: Animated glowing packet/token moving smoothly along a multi-point path `pts`.
   - `mgPill(c, cx, cy, text, { bg, stroke, fg, alpha })`: Crisp rounded callout badge.
-- **Math & Curves & Studio Containers**:
-  - `mgAxes(c, bounds, { xTicks, yTicks, xLabel, alpha })`: Open hairline axes returning `{ sx, sy, baseY }`.
+- **MathJax SVG & Curves & Studio Containers (Never Plain-Text Math)**:
+  - **Strict rule**: Never render math formulas, variables, or Greek symbols with plain `c.fillText()` or Unicode text (`λ`, `−`, `²`, `ReLU(y − λ)`). Every mathematical expression on canvas must be compiled to self-contained vector SVG via MathJax (`tex-svg.js`, `fontCache: "local"`) before drawing:
+    - `mgFormula(c, cx, cy, tex, { size, fg, bg, stroke, alpha, scale })`: Display-mode MathJax SVG centered inside an auto-sized elevated warm-alabaster pill (returns `{ w, h }`).
+    - `mgMath(c, x, y, tex, { display, size, color, align, baseline, alpha, scale })`: Bare borderless MathJax SVG directly on canvas (great for axis labels, curve annotations, and signed deltas like `"-0.5"`).
+    - `mgRichText(c, text, x, y, { color, mathSize })` & `mgMeasureRichText(...)`: Draws mixed Chinese/Latin text with inline `$...$` LaTeX rendered via MathJax SVG and TeX baseline alignment. **`mgPill`, `mgNode`, `mgArrow` (`label`), `mgPacket` (`label`), `mgHeader`, `mgPanel`, and `mgAxes` (`xLabel`/`yLabel`) all support `$...$` automatically.**
+    - `mgPreloadMath(specs)`: Optional pre-warming in `js_init`; any newly encountered dynamic formula (e.g. `"右移 $\\lambda = " + lam.toFixed(2) + "$"`) is also automatically awaited and redrawn before frame capture.
+  - `mgAxes(c, bounds, { xTicks, yTicks, xLabel, yLabel, alpha })`: Open hairline axes returning `{ sx, sy, baseY }` (`xLabel`/`yLabel` render as MathJax SVG).
   - `mgCurve(c, sx, sy, fn, x0, x1, { progress, color, dash, fill, baseY, lw })`: Smooth function curve with progressive drawing and optional soft area fill.
-  - `mgDot(c, x, y, color, r, halo)` and `mgFormula(c, cx, cy, text, { alpha })`.
+  - `mgDot(c, x, y, color, r, halo)`.
   - `mgHeader(c, cx, cy, eyebrow, title, { alpha })`: Crisp Assertion-Evidence eyebrow + headline without hand-tuned font boilerplate.
   - `mgPanel(c, x, y, w, h, title, { state })`: Soft-tinted container card (`'idle' | 'active' | 'warm' | 'green' | 'amber'`) for drawers/groups; populate inner entries as `mgNode` sub-cards rather than bare unboxed text rows.
   - `mgCodeWindow(c, x, y, w, h, { filename, lines, commentOffset })`: macOS traffic-light dark `#0b1120` window with Python token coloring, per-line spotlight glow (`highlight: 0..1`), and aligned right-hand `# comment` annotations—preserving fast pure-Canvas compositing without degrading code scenes to bare black boxes.
@@ -49,7 +54,7 @@ Available directly inside `js_frame` when driving `<canvas class="mg-stage">`:
 ## 4. Code Blocks & LaTeX Escaping
 - **Newline doubling inside `<pre>`**: Wrap lines in `<span class="code-line">...</span>` with NO literal `\n` between spans (`pre.code { white-space: normal; }` and `.code-line { display: block; white-space: pre; }`).
 - **Python LaTeX strings**: Always double-escape backslashes (`\\mathrm`, `\\frac`, `\\top`) or use raw strings `r"""..."""` so Python 3.12+ does not emit `SyntaxWarning`.
-- **Offline KaTeX**: Local KaTeX `0.16.11` assets (`setup_katex.py`) prevent CDN timeouts across Chromium renders.
+- **Offline MathJax SVG**: Local MathJax `3.2.2` (`tex-svg.js` via `setup_mathjax.py`) compiles LaTeX into self-contained vector SVGs with zero external font files and zero CDN timeouts across Chromium renders, while preserving the fast pure-Canvas WebCodecs compositing path.
 
 ## 5. Media Pipeline Gotchas & Speed Controls
 - **Playwright's `ffmpeg-mac` is WebM-only**: Always use **`imageio-ffmpeg`** (`imageio_ffmpeg.get_ffmpeg_exe()`) for `libx264` + `aac` `.mp4` encoding.

@@ -4,7 +4,7 @@ description: >-
   Turn technical documents, interactive HTML explainers, papers, or homework guides
   into a beginner-friendly, multi-episode 1080p MP4 video course with warm alabaster
   centered motion-graphics animations, synced neural Chinese/English voiceover,
-  in-situ KaTeX math, code spotlighting, SRT subtitles, and an HTML5 course player hub.
+  in-situ MathJax SVG math, code spotlighting, SRT subtitles, and an HTML5 course player hub.
   Use when the user asks to create an explanatory video, narrated walkthrough video,
   or video course from a document.
 ---
@@ -27,9 +27,9 @@ Produces multi-episode `1920×1080 @ 60fps` `.mp4` lectures on a **warm alabaste
    - Exact numbers, formulas, tables, code blocks, and referenced local images (warn immediately if referenced relative images are missing).
 2. Confirm runtime dependencies (`uv` provisions `playwright`, `edge-tts`, and `imageio-ffmpeg` on demand):
    - Validation and export share the same Chromium launcher. Install the Playwright browser on a new machine with `uv run --with playwright playwright install chromium`. On Linux, the installer also accepts `--with-deps` for required OS libraries. Playwright uses its own browser location, including a configured `PLAYWRIGHT_BROWSERS_PATH`. System Chromium or Chrome can serve as a fallback. To use a specific build, set `D2V_CHROME_EXE` to its executable path. [Playwright browser installation](https://playwright.dev/python/docs/browsers)
-   - Bootstrap offline KaTeX fonts/JS once:
+   - Bootstrap offline MathJax SVG (`tex-svg.js`) once:
      ```bash
-     uv run python <skill_dir>/scripts/setup_katex.py
+     uv run python <skill_dir>/scripts/setup_mathjax.py
      ```
 
 ### Step 2: Clarify Delivery & Voice (Keep Beginner Deep-Dive Default)
@@ -49,7 +49,8 @@ Follow the full instructional standards in [pedagogy-and-choreography.md](./refe
    - Do **not** squash animations into a half-screen `.studio-split` sidebar card. Put supporting equations or code in centered overlays (`.float-math`, `.code-spotlight`) only on the beats where they are actively explained, and hide them (`data-hide-after`) when returning to full-canvas motion.
 
 2. **小白debug-Style Concrete Storytelling & Fluid MG Motion**:
-   - **3-Step Escalation**: Start with a concrete toy/metaphor (`mgNode`, `mgBar`, `mgPacket`), trigger a clear visual problem (`wiggle`, red bottleneck), then animate the real fix morphing smoothly into the general curve/architecture and in-situ formula (`mgFormula`).
+   - **3-Step Escalation**: Start with a concrete toy/metaphor (`mgNode`, `mgBar`, `mgPacket`), trigger a clear visual problem (`wiggle`, red bottleneck), then animate the real fix morphing smoothly into the general curve/architecture and in-situ MathJax SVG formula (`mgFormula`, `mgMath`).
+   - **Zero Plain-Text Math Rule**: **Never** draw mathematical formulas, variables, Greek letters, or equations as plain text (`c.fillText("λ = 0.5", ...)` or raw Unicode `ReLU(y − λ)`). Always render **all** math via MathJax → SVG first: use `mgFormula(c, cx, cy, latex)` for display formula cards, `mgMath(c, x, y, latex)` for bare canvas math, and inline `$...$` LaTeX inside `mgRichText`, `mgPill`, `mgNode`, `mgArrow`, `mgAxes`, `mgHeader`, and `mgPanel`.
    - Write a short spoken unit for each change the audience should follow. Mark the words that introduce the action and the words that establish its outcome. For example, `marks={"append": "追加", "query": "查询"}` and `easeInOut(ctx.motion(2, "append", "query"))` carry a token into the cache while that operation is being explained. Each mark refers to that beat's `tts` text. A completed move holds through later beats in the same scene.
    - Use a short entrance for identification, a longer travel or transformation for the mechanism, then a still frame to inspect the result. Leave a faint outline or reference curve while it helps the comparison. Choose the pause after listening to the actual narration.
    - **Dual `(sub, tts)` text**: Keep `sub` short (`15–34` chars) with clean math notation (`ΔR`, `Rᶜ`, `ViT`, `IoU`); write conversational Mandarin in `tts` and expand symbols/acronyms (`Delta R`, `R c`, `V I T`, `I O U`, `lambda`) for natural speech.
