@@ -7,6 +7,7 @@ description: >-
   in-situ MathJax SVG math, code spotlighting, SRT subtitles, and an HTML5 course player hub.
   Use when the user asks to create an explanatory video, narrated walkthrough video,
   or video course from a document.
+license: MIT
 ---
 
 # Document-to-Video Course Pipeline (Warm Alabaster Centered Studio)
