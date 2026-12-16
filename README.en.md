@@ -17,6 +17,7 @@ They come out of everyday use and are written concretely, so an agent can act on
 | [`humanizer`](humanizer/SKILL.md) | Removing AI tells from prose without changing what it says. Third-party skill, see License |
 | [`meet-the-reader`](meet-the-reader/SKILL.md) | Explaining concepts, reporting progress, or writing tutorials: make it understandable first, then adjust the depth for the reader in front of you |
 | [`research-paper-writing`](research-paper-writing/SKILL.md) | Drafting, revising, and pre-submission checking a paper, organized around the taste of the target venue |
+| [`second-thought`](second-thought/SKILL.md) | Resisting first-idea lock-in and patch inertia: question your assumptions before building, pivot when workarounds pile up, and review the result from the opposite side before shipping |
 | [`workspace-cleaner`](workspace-cleaner/SKILL.md) | Cleaning up temp files and one-off artifacts when a task wraps up |
 | [`neverssh`](neverssh/SKILL.md) | Working on remote hosts through the NeverSSH MCP tools. Synced from upstream, see below |
 

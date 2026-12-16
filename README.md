@@ -17,6 +17,7 @@
 | [`humanizer`](humanizer/SKILL.md) | 去掉文字里的 AI 味，保留原意。第三方作品，见「许可」 |
 | [`meet-the-reader`](meet-the-reader/SKILL.md) | 向人解释概念、汇报进展、写教程，先让人听懂，再按读者的起点讲深 |
 | [`research-paper-writing`](research-paper-writing/SKILL.md) | 写论文、改论文、投稿前自查，按目标会议的品味组织叙事 |
+| [`second-thought`](second-thought/SKILL.md) | 不顺着第一直觉和补丁惯性走到底：动手前多看一步，遇阻敢于掉头，交卷前站到自己的对面重审方案 |
 | [`workspace-cleaner`](workspace-cleaner/SKILL.md) | 任务收尾时清掉临时文件和一次性产物，不留残余 |
 | [`neverssh`](neverssh/SKILL.md) | 通过 NeverSSH 的 MCP 工具在远程主机上开发。由上游同步，见下 |
 
