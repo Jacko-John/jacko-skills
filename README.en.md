@@ -10,6 +10,7 @@ They come out of everyday use and are written concretely, so an agent can act on
 
 | Skill | Use it when |
 | --- | --- |
+| [`before-it-breaks`](before-it-breaks/SKILL.md) | Preventing trouble before it breaks: strengthen foundations, catch early signals, contain spread, stop relapse, and leave healthy parts alone |
 | [`big-picture`](big-picture/SKILL.md) | Stepping back from local, short-term noise to see the whole system, long-term trajectory, and the principal contradiction worth solving first |
 | [`code-craft`](code-craft/SKILL.md) | Writing, changing, or reviewing code: every change should leave the repository tidier than it found it |
 | [`doc-to-video-course`](doc-to-video-course/SKILL.md) | Turning technical documents, papers, or lecture notes into a multi-episode 1080p video course with voiceover, subtitles, and a course hub |

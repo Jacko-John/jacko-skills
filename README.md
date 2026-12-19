@@ -10,6 +10,7 @@
 
 | Skill | 用在哪 |
 | --- | --- |
+| [`before-it-breaks`](before-it-breaks/SKILL.md) | 治未病、除患于未形：在失衡成形前固本、抓苗头、隔波及、断复发，也不给健旺之处乱加防线 |
 | [`big-picture`](big-picture/SKILL.md) | 胸怀全局、抓主要矛盾：不被局部和眼前牵着走，从整体、长远与系统关联里判断主次与取舍 |
 | [`code-craft`](code-craft/SKILL.md) | 写代码、改代码、做 review，让每次改动都把代码库收拾得更整洁 |
 | [`doc-to-video-course`](doc-to-video-course/SKILL.md) | 把技术文档、论文、讲义做成带配音、字幕和课程首页的多集 1080p 视频课程 |
